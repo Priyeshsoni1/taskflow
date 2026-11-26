@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskFlow console</title>
+  <meta name="description" content="TaskFlow: a distributed job scheduler on PostgreSQL. Live console for jobs, schedules and workers.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317202B'/%3E%3Cpath d='M7 11h18M7 16h12M7 21h7' stroke='%23C78600' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6"/><path d="M7 11h18M7 16h12M7 21h7"/></svg>
+      <span>TaskFlow</span>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button class="tab is-active" data-view="jobs">Jobs</button>
+      <button class="tab" data-view="schedules">Schedules</button>
+      <button class="tab" data-view="workers">Workers</button>
+      <button class="tab" data-view="api">API</button>
+    </nav>
+    <div class="conn">
+      <span class="conn-dot" id="connDot" aria-hidden="true"></span>
+      <span id="connLabel">Not connected</span>
+      <button class="link" id="changeKey">Change key</button>
+    </div>
+  </header>
+
+  <!-- Pipeline: the live shape of the queue -->
+  <section class="pipeline" aria-label="Jobs by state">
+    <div class="track">
+      <div class="station" data-status="blocked"><b data-count>0</b><span>Blocked</span><small>waiting on dependencies</small></div>
+      <i class="rail" aria-hidden="true"></i>
+      <div class="station" data-status="pending"><b data-count>0</b><span>Pending</span><small>ready to run</small></div>
+      <i class="rail" aria-hidden="true"></i>
+      <div class="station" data-status="running"><b data-count>0</b><span>Running</span><small>leased by a worker</small></div>
+      <i class="rail" aria-hidden="true"></i>
+      <div class="station" data-status="succeeded"><b data-count>0</b><span>Succeeded</span><small>done</small></div>
+    </div>
+    <div class="sidings">
+      <div class="station siding" data-status="failed"><b data-count>0</b><span>Retrying</span><small>attempt failed, backing off</small></div>
+      <div class="station siding" data-status="dead"><b data-count>0</b><span>Dead</span><small>retries exhausted</small></div>
+      <div class="station siding" data-status="cancelled"><b data-count>0</b><span>Cancelled</span><small>by you or a failed parent</small></div>
+    </div>
+  </section>
+
+  <main id="main">
+    <!-- JOBS -->
+    <section class="view is-active" data-view="jobs">
+      <div class="overview">
+        <figure class="chart-card">
+          <figcaption>
+            <h2>Completed attempts per minute</h2>
+            <div class="legend"><span class="sw sw-ok"></span>succeeded <span class="sw sw-fail"></span>failed <span class="sw sw-dead"></span>dead</div>
+          </figcaption>
+          <div id="chart" class="chart" role="img" aria-label="Throughput over the last 30 minutes"></div>
+        </figure>
+        <dl class="vitals">
+          <div><dt>Throughput</dt><dd><b id="vThroughput">–</b><span>jobs / min</span></dd></div>
+          <div><dt>Duration p50</dt><dd><b id="vP50">–</b><span>ms</span></dd></div>
+          <div><dt>Duration p95</dt><dd><b id="vP95">–</b><span>ms</span></dd></div>
+          <div><dt>Start lag p95</dt><dd><b id="vLag">–</b><span>ms</span></dd></div>
+          <div><dt>Workers online</dt><dd><b id="vWorkers">–</b><span id="vWorkersHint">&nbsp;</span></dd></div>
+        </dl>
+      </div>
+
+      <div class="serverless" id="serverlessBar" hidden>
+        <p><strong>No worker is online right now.</strong> On serverless hosting, workers run in short bursts triggered by cron. Run one now to process the queue.</p>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="autoTick"> Keep processing while jobs are waiting</label>
+          <button class="btn" id="runTick">Run workers for 8 s</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="chips" role="group" aria-label="Filter by status" id="statusChips"></div>
+        <div class="toolbar-right">
+          <label class="sr-only" for="typeFilter">Job type</label>
+          <select id="typeFilter"><option value="">All types</option></select>
+          <button class="btn btn-primary" id="newJobBtn">New job</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="jobs">
+          <thead><tr><th>Status</th><th>Type</th><th>Job</th><th class="num">Attempts</th><th class="num">Priority</th><th>Created</th><th>Last error</th></tr></thead>
+          <tbody id="jobsBody"></tbody>
+        </table>
+        <div class="empty" id="jobsEmpty" hidden>
+          <p>No jobs match these filters.</p>
+          <button class="btn btn-primary" data-open-composer>Submit your first job</button>
+        </div>
+      </div>
+      <div class="pager"><button class="btn" id="loadMore" hidden>Load older jobs</button></div>
+    </section>
+
+    <!-- SCHEDULES -->
+    <section class="view" data-view="schedules">
+      <div class="split">
+        <div>
+          <h2 class="section-title">Recurring schedules</h2>
+          <p class="lede">Each schedule fires on its cron expression in its own timezone. Every fire carries an idempotency key, so a duplicate scheduler can never create the same run twice.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Cron</th><th>Job</th><th>Next run</th><th>Last run</th><th>On</th><th></th></tr></thead>
+              <tbody id="schedBody"></tbody>
+            </table>
+            <div class="empty" id="schedEmpty" hidden><p>No schedules yet. Create one with the form.</p></div>
+          </div>
+        </div>
+        <form class="panel" id="schedForm">
+          <h3>Create schedule</h3>
+          <label>Name <input name="name" required maxlength="100" placeholder="nightly-report"></label>
+          <label>Cron expression <input name="cron_expr" required value="*/5 * * * *" class="mono"></label>
+          <p class="hint" id="cronHint">Five fields: minute, hour, day of month, month, day of week.</p>
+          <label>Timezone <input name="timezone" value="Asia/Kolkata" list="tzList"></label>
+          <datalist id="tzList"><option>UTC</option><option>Asia/Kolkata</option><option>America/New_York</option><option>Europe/London</option><option>Europe/Berlin</option><option>Asia/Singapore</option></datalist>
+          <label>Job type <select name="job_type" id="schedType"></select></label>
+          <label>Payload (JSON) <textarea name="payload" rows="3" class="mono">{}</textarea></label>
+          <div class="row2">
+            <label>Priority <input name="priority" type="number" value="0"></label>
+            <label>Max attempts <input name="max_attempts" type="number" value="5" min="1" max="100"></label>
+          </div>
+          <button class="btn btn-primary" type="submit">Create schedule</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- WORKERS -->
+    <section class="view" data-view="workers">
+      <h2 class="section-title">Workers</h2>
+      <p class="lede">Workers claim jobs with <code>FOR UPDATE SKIP LOCKED</code> and renew their leases every third of the lease period. A worker that stops heartbeating is marked offline and its jobs go back to the queue.</p>
+      <div class="workers" id="workersGrid"></div>
+      <div class="empty" id="workersEmpty" hidden><p>No workers have reported in the last hour.</p></div>
+    </section>
+
+    <!-- API -->
+    <section class="view" data-view="api">
+      <h2 class="section-title">Use the API</h2>
+      <p class="lede">Everything in this console is a call to the public REST API. Full reference at <a href="/docs">/docs</a>.</p>
+      <div class="snippets" id="snippets"></div>
+    </section>
+  </main>
+
+  <!-- Job detail drawer -->
+  <aside class="drawer" id="jobDrawer" aria-hidden="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div>
+        <p class="drawer-kicker" id="drawerType"></p>
+        <h2 id="drawerTitle" class="mono"></h2>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">×</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- Composer drawer -->
+  <aside class="drawer" id="composer" aria-hidden="true" aria-labelledby="composerTitle">
+    <div class="drawer-head">
+      <h2 id="composerTitle">New job</h2>
+      <button class="icon-btn" data-close aria-label="Close">×</button>
+    </div>
+    <form class="drawer-body composer" id="jobForm">
+      <fieldset>
+        <legend>Handler</legend>
+        <div class="handlers" id="handlerList"></div>
+      </fieldset>
+      <label>Payload (JSON) <textarea name="payload" rows="5" class="mono" id="payloadInput">{}</textarea></label>
+      <div class="row2">
+        <label>Priority <input name="priority" type="number" value="0" min="-32768" max="32767"></label>
+        <label>Delay (seconds) <input name="delay_seconds" type="number" value="0" min="0"></label>
+      </div>
+      <div class="row2">
+        <label>Max attempts <input name="max_attempts" type="number" value="5" min="1" max="100"></label>
+        <label>Timeout (seconds) <input name="timeout_seconds" type="number" value="60" min="1" max="3600"></label>
+      </div>
+      <label>Run after these job IDs <input name="depends_on" placeholder="comma-separated, optional" class="mono"></label>
+      <label>Idempotency key <input name="idem" placeholder="optional: replays return the same job" class="mono"></label>
+      <label>Copies <input name="copies" type="number" value="1" min="1" max="500"></label>
+      <p class="hint">More than one copy is sent as a single batch request (one transaction).</p>
+      <div class="composer-actions">
+        <button class="btn" type="button" id="demoDag">Submit a demo pipeline</button>
+        <button class="btn btn-primary" type="submit">Submit job</button>
+      </div>
+    </form>
+  </aside>
+
+  <!-- Connect dialog -->
+  <dialog id="connect">
+    <form method="dialog" id="connectForm">
+      <h2>Connect to TaskFlow</h2>
+      <p>Paste a tenant API key. It is kept in this browser only.</p>
+      <label>API key <input name="key" class="mono" autocomplete="off" placeholder="tf_…" required></label>
+      <details>
+        <summary>Create a tenant with the admin key</summary>
+        <label>Tenant name <input name="tenant" placeholder="acme"></label>
+        <label>Admin key <input name="admin" type="password" autocomplete="off"></label>
+        <button class="btn" type="button" id="createTenant">Create tenant and connect</button>
+      </details>
+      <p class="form-error" id="connectError" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn btn-primary" id="connectBtn" value="default">Connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
