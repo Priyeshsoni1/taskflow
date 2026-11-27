@@ -1,0 +1,14 @@
+# Runtime dependencies (used by Vercel and the Docker image).
+# Development tools live in pyproject.toml under [project.optional-dependencies].dev
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+sqlalchemy[asyncio]>=2.0.30
+asyncpg>=0.29
+alembic>=1.13
+redis>=5.0
+croniter>=2.0
+httpx>=0.27
+structlog>=24.1
+prometheus-client>=0.20

@@ -1,0 +1,28 @@
+# Optional: keeps the Vercel deployment's queue moving on the Hobby plan, where
+# Vercel Cron may run at most once a day. GitHub runs this roughly every 5 minutes
+# (scheduled workflows can be delayed under load). For per-minute ticks use a free
+# external cron such as cron-job.org with the same URL and header.
+#
+# Setup: repository Settings -> Secrets and variables -> Actions
+#   TASKFLOW_URL   e.g. https://taskflow-yourname.vercel.app
+#   CRON_SECRET    the same value as the Vercel environment variable
+name: Process queue (Vercel tick)
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    if: ${{ vars.TICK_ENABLED == 'true' }}
+    steps:
+      - name: Call /internal/tick
+        env:
+          TASKFLOW_URL: ${{ secrets.TASKFLOW_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail --silent --show-error --max-time 70 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${TASKFLOW_URL%/}/internal/tick"

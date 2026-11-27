@@ -1,0 +1,12 @@
+tests/
+loadtest/
+deploy/
+docs/
+.github/
+docker-compose.yml
+Dockerfile
+Makefile
+*.md
+!README.md
+.venv/
+.env
