@@ -13,7 +13,7 @@ report results through *fenced* updates, so a crashed or paused worker can never
 overwrite someone else's result. Retries use exponential backoff with jitter, poison jobs end in a
 dead-letter state, and every state change streams live to the browser over Server-Sent Events.
 
-**Live demo:** `https://<your-project>.vercel.app` (set this after deploying, see [docs/DEPLOY.md](docs/DEPLOY.md))
+**Live demo:** [taskflow-nine-sand.vercel.app](https://taskflow-nine-sand.vercel.app) · [API docs](https://taskflow-nine-sand.vercel.app/docs)
 
 ![TaskFlow console](docs/images/console.png)
 
@@ -203,8 +203,6 @@ drain time (5,000 jobs due at once), not idle pickup latency.
 
 ## Observability
 
-<!-- Grafana screenshot: run `make up`, open http://localhost:3000, save as docs/images/grafana.png
-     and replace this comment with: ![Grafana dashboard](docs/images/grafana.png) -->
 > Grafana screenshot: add one after `make up` (see the comment in this file).
 
 The provisioned dashboard shows throughput by outcome, p50/p95/p99 duration, start lag, queue
